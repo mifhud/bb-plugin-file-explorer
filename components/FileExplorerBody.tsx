@@ -3,12 +3,11 @@ import { useBbContext, useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { ConfirmDialog, NameDialog } from "@/components/EntryDialog";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
-import { Icon } from "@/components/ui/icon";
+import { Icon, type IconName } from "@/components/ui/icon";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
@@ -47,6 +46,23 @@ function directoryOf(entry: TreeEntry): string {
   if (entry.kind === "directory") return entry.relativePath;
   const slash = entry.relativePath.lastIndexOf("/");
   return slash === -1 ? "" : entry.relativePath.slice(0, slash);
+}
+
+/** One action in a right-click menu. Lower `priority` renders nearer the top. */
+interface MenuAction {
+  key: string;
+  label: string;
+  icon: IconName;
+  priority: number;
+  onSelect?: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+  title?: string;
+}
+
+/** Actions sorted by priority; ties keep the order they were declared in. */
+function byPriority(actions: MenuAction[]): MenuAction[] {
+  return [...actions].sort((a, b) => a.priority - b.priority);
 }
 
 function targetLabel(
@@ -293,6 +309,89 @@ function TreeRow({
     requestFindInFolder(workspace.rootId, entry.relativePath);
   };
 
+  const menuActions: MenuAction[] = [
+    ...chatTargets.map(
+      (target): MenuAction => ({
+        key: `chat:${target.key}`,
+        label:
+          chatTargets.length === 1
+            ? "Add to chat"
+            : `Add to ${targetLabel(target, activeThreadId)}`,
+        icon: "MessageSquarePlus",
+        priority: 10,
+        onSelect: () => addToChat(target.key),
+      }),
+    ),
+    {
+      key: "open-in-file-manager",
+      label: "Open in file manager",
+      icon: "FolderOpen",
+      priority: 20,
+      onSelect: openInFinder,
+    },
+    ...(isDir
+      ? [
+          {
+            key: "search-in-folder",
+            label: "Search in this folder",
+            icon: "Search",
+            priority: 30,
+            onSelect: findInFolder,
+          } satisfies MenuAction,
+        ]
+      : []),
+    {
+      key: "create-file",
+      label: "Create file",
+      icon: "FileText",
+      priority: 40,
+      onSelect: createFile,
+    },
+    {
+      key: "create-folder",
+      label: "Create folder",
+      icon: "FolderPlus",
+      priority: 50,
+      onSelect: createFolder,
+    },
+    {
+      key: "rename",
+      label: isDir ? "Rename folder" : "Rename file",
+      icon: "EditFile",
+      priority: 60,
+      onSelect: () => setNameDialog("rename"),
+    },
+    {
+      key: "copy-relative-path",
+      label: "Copy relative path",
+      icon: "Copy",
+      priority: 70,
+      onSelect: () => {
+        copyPathToClipboard(entry.relativePath, "Relative path copied");
+      },
+    },
+    {
+      key: "copy-path",
+      label: "Copy path",
+      icon: "Copy",
+      priority: 80,
+      onSelect: () => {
+        copyPathToClipboard(
+          absolutePathOf(workspace, entry.relativePath),
+          "Path copied",
+        );
+      },
+    },
+    {
+      key: "delete",
+      label: isDir ? "Delete folder" : "Delete file",
+      icon: "Trash2",
+      priority: 90,
+      destructive: true,
+      onSelect: deleteThisEntry,
+    },
+  ];
+
   return (
     <div>
       <ContextMenu>
@@ -344,66 +443,22 @@ function TreeRow({
           </button>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-56">
-          {chatTargets.map((target) => (
+          {byPriority(menuActions).map((action) => (
             <ContextMenuItem
-              key={target.key}
-              onSelect={() => addToChat(target.key)}
+              key={action.key}
+              disabled={action.disabled}
+              title={action.title}
+              onSelect={action.onSelect}
+              className={
+                action.destructive
+                  ? "text-destructive focus:text-destructive"
+                  : undefined
+              }
             >
-              <Icon name="MessageSquarePlus" className="size-4" />
-              {chatTargets.length === 1
-                ? "Add to chat"
-                : `Add to ${targetLabel(target, activeThreadId)}`}
+              <Icon name={action.icon} className="size-4" />
+              {action.label}
             </ContextMenuItem>
           ))}
-          <ContextMenuItem onSelect={openInFinder}>
-            <Icon name="FolderOpen" className="size-4" />
-            Open in file manager
-          </ContextMenuItem>
-          {isDir ? (
-            <ContextMenuItem onSelect={findInFolder}>
-              <Icon name="Search" className="size-4" />
-              Search in this folder
-            </ContextMenuItem>
-          ) : null}
-          <ContextMenuItem onSelect={createFile}>
-            <Icon name="FileText" className="size-4" />
-            Create file
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={createFolder}>
-            <Icon name="FolderPlus" className="size-4" />
-            Create folder
-          </ContextMenuItem>
-          <ContextMenuItem onSelect={() => setNameDialog("rename")}>
-            <Icon name="EditFile" className="size-4" />
-            {isDir ? "Rename folder" : "Rename file"}
-          </ContextMenuItem>
-          <ContextMenuItem
-            className="text-destructive focus:text-destructive"
-            onSelect={deleteThisEntry}
-          >
-            <Icon name="Trash2" className="size-4" />
-            {isDir ? "Delete folder" : "Delete file"}
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            onSelect={() => {
-              copyPathToClipboard(entry.relativePath, "Relative path copied");
-            }}
-          >
-            <Icon name="Copy" className="size-4" />
-            Copy relative path
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() => {
-              copyPathToClipboard(
-                absolutePathOf(workspace, entry.relativePath),
-                "Path copied",
-              );
-            }}
-          >
-            <Icon name="Copy" className="size-4" />
-            Copy path
-          </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       <NameDialog
@@ -540,6 +595,47 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
       });
   };
 
+  const rootMenuActions: MenuAction[] = [
+    {
+      key: "create-file",
+      label: "Create file",
+      icon: "FileText",
+      priority: 10,
+      onSelect: createFileInRoot,
+    },
+    {
+      key: "create-folder",
+      label: "Create folder",
+      icon: "FolderPlus",
+      priority: 20,
+      onSelect: createFolderInRoot,
+    },
+    {
+      key: "open-in-file-manager",
+      label: "Open in file manager",
+      icon: "FolderOpen",
+      priority: 30,
+      onSelect: openInFinder,
+    },
+    {
+      key: "copy-relative-path",
+      label: "Copy relative path",
+      icon: "Copy",
+      priority: 40,
+      disabled: true,
+      title: "The folder itself has no relative path.",
+    },
+    {
+      key: "copy-path",
+      label: "Copy path",
+      icon: "Copy",
+      priority: 50,
+      onSelect: () => {
+        copyPathToClipboard(absolutePathOf(workspace, ""), "Path copied");
+      },
+    },
+  ];
+
   const root = tree.dirs[""];
   return (
     <div className="min-h-0 flex-1 overflow-auto py-1">
@@ -596,37 +692,22 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
             </button>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-56">
-            <ContextMenuItem onSelect={createFileInRoot}>
-              <Icon name="FileText" className="size-4" />
-              Create file
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={createFolderInRoot}>
-              <Icon name="FolderPlus" className="size-4" />
-              Create folder
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={openInFinder}>
-              <Icon name="FolderOpen" className="size-4" />
-              Open in file manager
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              disabled
-              title="The folder itself has no relative path."
-            >
-              <Icon name="Copy" className="size-4" />
-              Copy relative path
-            </ContextMenuItem>
-            <ContextMenuItem
-              onSelect={() => {
-                copyPathToClipboard(
-                  absolutePathOf(workspace, ""),
-                  "Path copied",
-                );
-              }}
-            >
-              <Icon name="Copy" className="size-4" />
-              Copy path
-            </ContextMenuItem>
+            {byPriority(rootMenuActions).map((action) => (
+              <ContextMenuItem
+                key={action.key}
+                disabled={action.disabled}
+                title={action.title}
+                onSelect={action.onSelect}
+                className={
+                  action.destructive
+                    ? "text-destructive focus:text-destructive"
+                    : undefined
+                }
+              >
+                <Icon name={action.icon} className="size-4" />
+                {action.label}
+              </ContextMenuItem>
+            ))}
           </ContextMenuContent>
         </ContextMenu>
         <button
