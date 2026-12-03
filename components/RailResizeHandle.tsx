@@ -1,8 +1,11 @@
 import { useRef } from "react";
 import {
   DEFAULT_RAIL_WIDTH_PX,
+  MAX_RAIL_WIDTH_PX,
+  MIN_RAIL_WIDTH_PX,
   getRailWidthPx,
   setRailWidthPx,
+  useRailWidthPx,
 } from "@/lib/rail-width";
 
 const KEYBOARD_STEP_PX = 16;
@@ -16,6 +19,7 @@ type Drag = { pointerId: number; startX: number; startWidthPx: number };
  */
 export function RailResizeHandle() {
   const dragRef = useRef<Drag | null>(null);
+  const width = useRailWidthPx();
 
   const endDrag = (pointerId: number) => {
     const drag = dragRef.current;
@@ -28,7 +32,12 @@ export function RailResizeHandle() {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize file explorer"
+      aria-label="Resize File Explorer"
+      aria-valuemin={MIN_RAIL_WIDTH_PX}
+      aria-valuemax={MAX_RAIL_WIDTH_PX}
+      aria-valuenow={width}
+      aria-valuetext={`${width} pixels`}
+      title="Drag to resize · double-click to reset"
       tabIndex={0}
       // Wider than the 1px border so it stays hittable, and centred on it.
       className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"

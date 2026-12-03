@@ -9,8 +9,8 @@ export const RAIL_WIDTH_STORAGE_KEY = "bb-plugin-file-explorer:rail-width";
 export const RAIL_WIDTH_EVENT = "bb-plugin-file-explorer:rail-width";
 
 export const DEFAULT_RAIL_WIDTH_PX = 216;
-const MIN_RAIL_WIDTH_PX = 160;
-const MAX_RAIL_WIDTH_PX = 720;
+export const MIN_RAIL_WIDTH_PX = 160;
+export const MAX_RAIL_WIDTH_PX = 720;
 /** Leave the chat usable no matter how far the handle is dragged. */
 const MIN_REMAINING_PX = 320;
 

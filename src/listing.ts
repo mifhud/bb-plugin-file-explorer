@@ -34,7 +34,7 @@ export async function listDir(
 ): Promise<{ entries: TreeEntry[] }> {
   const root = resolveRoot(input.rootId);
   if (root === undefined) {
-    throw new Error("This file explorer panel is out of date — reopen it and try again.");
+    throw new Error("The folder list is out of date. Reopen File Explorer and try again.");
   }
   resolveUnderRoot(root.rootPath, input.relativePath);
   const cacheKey = `${input.rootId}\n${input.relativePath}\n${input.showSkipped}\n${input.ignoredFolders.join(",")}`;

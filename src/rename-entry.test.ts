@@ -176,7 +176,7 @@ test("renameEntry refuses an empty new name", async () => {
     const host = mockHost(rootPath);
     const result = await renameEntry(bb, host, { rootId, relativePath: "a.ts", newName: "   " });
     assert.equal(result.ok, false);
-    if (!result.ok) assert.match(result.message, /name cannot be empty/);
+    if (!result.ok) assert.match(result.message, /Enter a name first/);
   } finally {
     await rm(rootPath, { recursive: true, force: true });
   }
@@ -191,7 +191,7 @@ test("renameEntry refuses a new name with a path separator", async () => {
     const host = mockHost(rootPath);
     const result = await renameEntry(bb, host, { rootId, relativePath: "a.ts", newName: "sub/b.ts" });
     assert.equal(result.ok, false);
-    if (!result.ok) assert.match(result.message, /single name, not a path/);
+    if (!result.ok) assert.match(result.message, /single name, without slashes/);
   } finally {
     await rm(rootPath, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { errorDetail, readableError } from "@/lib/error-text";
 import { subscribeReveal } from "@/lib/reveal-bus";
 import { includeRevealedChild, type VisibleReveal } from "@/lib/visible-reveal";
 import { type rpcContract } from "../contract";
@@ -28,7 +29,7 @@ type DirState =
   | { status: "error"; message: string };
 
 /** Tree state belongs to the pinned navigator root, not the current route. */
-export function useWorkspaceTree(root: Workspace | null) {
+export function useWorkspaceTree(root: Workspace | null, refreshToken = 0) {
   const rpc = useRpc<typeof rpcContract>();
   const { values, isLoading: settingsLoading } = useSettings();
   const showSkipped = values?.showSkipped === true;
@@ -92,11 +93,12 @@ export function useWorkspaceTree(root: Workspace | null) {
       } catch (cause) {
         if (stateKeyRef.current !== `${workspace.rootId}\n${showSkipped}\n${ignoredFolders.join("|")}` ||
           loadVersions.current.get(loadKey) !== version) return;
+        console.error("file explorer: listDir failed", errorDetail(cause));
         setDirs((prev) => ({
           ...prev,
           [relativePath]: {
             status: "error",
-            message: cause instanceof Error ? cause.message : String(cause),
+            message: readableError(cause, "Could not load this folder."),
           },
         }));
       }
@@ -132,7 +134,8 @@ export function useWorkspaceTree(root: Workspace | null) {
           ? await rpc.call("resolveInRoot", { rootId: current.rootId, path: rawPath })
           : await rpc.call("resolveInWorkspace", { threadId: options.threadId, path: rawPath });
       } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : String(cause));
+        console.error("file explorer: reveal failed", errorDetail(cause));
+        toast.error(readableError(cause, "Could not resolve that path."));
         return null;
       }
       if (!resolved.ok) {
@@ -152,7 +155,8 @@ export function useWorkspaceTree(root: Workspace | null) {
           }
           landedIn = threadRoot.workspace;
         } catch (cause) {
-          toast.error(cause instanceof Error ? cause.message : String(cause));
+          console.error("file explorer: workspaceForThread failed", errorDetail(cause));
+          toast.error(readableError(cause, "Could not load this thread's folder."));
           return null;
         }
       } else {
@@ -223,10 +227,22 @@ export function useWorkspaceTree(root: Workspace | null) {
     if (current === null) return;
     for (const path of expanded) void loadDir(current, path);
   }, [expanded, loadDir, rerooted]);
+
+  // The rail's reload button asks for both the folder list and the tree; the
+  // list is refetched there, the visible folders are reloaded here.
+  const lastRefreshToken = useRef(refreshToken);
+  useEffect(() => {
+    if (lastRefreshToken.current === refreshToken) return;
+    lastRefreshToken.current = refreshToken;
+    reload();
+  }, [refreshToken, reload]);
+
   return {
     confirmDelete,
     settingsLoading,
     active,
+    /** The folder the user pinned, before any reveal re-rooted the tree. */
+    pinned: root,
     isRerooted: rerooted !== null,
     dirs: visibleDirs,
     expanded,

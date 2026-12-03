@@ -1,6 +1,7 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useBbContext, useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { ConfirmDialog, NameDialog } from "@/components/EntryDialog";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { Icon } from "@/components/ui/icon";
 import {
@@ -54,13 +55,11 @@ function targetLabel(
 ): string {
   switch (target.scope.kind) {
     case "thread":
-      return target.scope.threadId === activeThreadId
-        ? "main thread"
-        : `thread ${target.scope.threadId.slice(-6)}`;
+      return target.scope.threadId === activeThreadId ? "this chat" : "chat";
     case "side-chat":
-      return `side chat ${target.scope.tabId.slice(-6)}`;
+      return "side chat";
     case "queued-message":
-      return `queued message ${target.scope.queuedMessageId.slice(-6)}`;
+      return "queued message";
     case "new-thread":
       return "new thread";
   }
@@ -100,7 +99,30 @@ async function createAndOpenFile(args: {
       );
     }
   } catch {
-    toast.error("Could not create the file.");
+    toast.error(`Could not create "${args.name}".`);
+  }
+}
+
+async function createFolderIn(args: {
+  rpc: ReturnType<typeof useRpc<typeof rpcContract>>;
+  workspace: Workspace;
+  directoryRelativePath: string;
+  name: string;
+  showCreated: (relativePath: string) => Promise<void>;
+}): Promise<void> {
+  try {
+    const result = await args.rpc.call("createFolder", {
+      rootId: args.workspace.rootId,
+      directoryRelativePath: args.directoryRelativePath,
+      name: args.name,
+    });
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    await args.showCreated(result.relativePath);
+  } catch {
+    toast.error(`Could not create folder "${args.name}".`);
   }
 }
 
@@ -131,6 +153,8 @@ function TreeRow({
   // the name the narrow rail needs.
   const isIgnored = entry.gitIgnored === true;
   const rowRef = useRef<HTMLButtonElement>(null);
+  const [nameDialog, setNameDialog] = useState<null | "file" | "folder" | "rename">(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // A reveal can land far below the fold, so bring the row into view once it
   // becomes the selected one.
@@ -185,46 +209,14 @@ function TreeRow({
         if (!result.ok) toast.error(result.message);
       })
       .catch(() => {
-        toast.error("Could not open in Explorer.");
+        toast.error("Could not open the file manager.");
       });
   };
 
-  const createFile = () => {
-    const name = window.prompt("File name:");
-    if (name === null) return;
-    void createAndOpenFile({
-      rpc,
-      navigate: overlayNavigate,
-      workspace,
-      directoryRelativePath: directoryOf(entry),
-      name,
-      showCreated: tree.showCreated,
-    });
-  };
+  const createFile = () => setNameDialog("file");
+  const createFolder = () => setNameDialog("folder");
 
-  const createFolder = () => {
-    const name = window.prompt("Folder name:");
-    if (name === null) return;
-    void rpc
-      .call("createFolder", {
-        rootId: workspace.rootId,
-        directoryRelativePath: directoryOf(entry),
-        name,
-      })
-      .then(async (result) => {
-        if (!result.ok) {
-          toast.error(result.message);
-          return;
-        }
-        await tree.showCreated(result.relativePath);
-      })
-      .catch(() => {
-        toast.error("Could not create the folder.");
-      });
-  };
-
-  const deleteThisEntry = () => {
-    if (tree.confirmDelete && !window.confirm(`Delete ${entry.name}?`)) return;
+  const deleteEntry = () => {
     void rpc
       .call("deleteEntry", {
         rootId: workspace.rootId,
@@ -238,14 +230,19 @@ function TreeRow({
         await tree.forgetPath(result.relativePath);
       })
       .catch(() => {
-        toast.error("Could not delete the item.");
+        toast.error(`Could not delete "${entry.name}".`);
       });
   };
 
-  const renameThisEntry = () => {
-    const oldName = entry.name;
-    const newName = window.prompt("Rename to:", oldName);
-    if (newName === null) return;
+  const deleteThisEntry = () => {
+    if (tree.confirmDelete) {
+      setDeleteOpen(true);
+      return;
+    }
+    deleteEntry();
+  };
+
+  const renameThisEntry = (newName: string) => {
     void rpc
       .call("renameEntry", {
         rootId: workspace.rootId,
@@ -260,8 +257,35 @@ function TreeRow({
         await tree.forgetPath(result.relativePath);
       })
       .catch(() => {
-        toast.error("Could not rename the item.");
+        toast.error(`Could not rename "${entry.name}".`);
       });
+  };
+
+  const submitName = (name: string) => {
+    if (nameDialog === "rename") {
+      renameThisEntry(name);
+      return;
+    }
+    if (nameDialog === "file") {
+      void createAndOpenFile({
+        rpc,
+        navigate: overlayNavigate,
+        workspace,
+        directoryRelativePath: directoryOf(entry),
+        name,
+        showCreated: tree.showCreated,
+      });
+      return;
+    }
+    if (nameDialog === "folder") {
+      void createFolderIn({
+        rpc,
+        workspace,
+        directoryRelativePath: directoryOf(entry),
+        name,
+        showCreated: tree.showCreated,
+      });
+    }
   };
 
   const findInFolder = () => {
@@ -333,25 +357,25 @@ function TreeRow({
           ))}
           <ContextMenuItem onSelect={openInFinder}>
             <Icon name="FolderOpen" className="size-4" />
-            Open in Explorer
+            Open in file manager
           </ContextMenuItem>
           {isDir ? (
             <ContextMenuItem onSelect={findInFolder}>
               <Icon name="Search" className="size-4" />
-              Find in Folder
+              Search in this folder
             </ContextMenuItem>
           ) : null}
           <ContextMenuItem onSelect={createFile}>
             <Icon name="FileText" className="size-4" />
-            Create File
+            Create file
           </ContextMenuItem>
           <ContextMenuItem onSelect={createFolder}>
             <Icon name="FolderPlus" className="size-4" />
-            Create Folder
+            Create folder
           </ContextMenuItem>
-          <ContextMenuItem onSelect={renameThisEntry}>
+          <ContextMenuItem onSelect={() => setNameDialog("rename")}>
             <Icon name="EditFile" className="size-4" />
-            {isDir ? "Rename Folder" : "Rename File"}
+            {isDir ? "Rename folder" : "Rename file"}
           </ContextMenuItem>
           <ContextMenuItem
             className="text-destructive focus:text-destructive"
@@ -367,7 +391,7 @@ function TreeRow({
             }}
           >
             <Icon name="Copy" className="size-4" />
-            Copy Relative Path
+            Copy relative path
           </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => {
@@ -378,10 +402,46 @@ function TreeRow({
             }}
           >
             <Icon name="Copy" className="size-4" />
-            Copy Path
+            Copy path
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
+      <NameDialog
+        open={nameDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setNameDialog(null);
+        }}
+        title={
+          nameDialog === "rename"
+            ? `Rename ${isDir ? "folder" : "file"}`
+            : nameDialog === "folder"
+              ? "New folder"
+              : "New file"
+        }
+        description={
+          nameDialog === "rename"
+            ? `Current name: ${entry.name}`
+            : `In ${directoryOf(entry) === "" ? workspace.rootName : directoryOf(entry)}`
+        }
+        label={
+          nameDialog === "rename"
+            ? "New name"
+            : nameDialog === "folder"
+              ? "Folder name"
+              : "File name"
+        }
+        initialValue={nameDialog === "rename" ? entry.name : ""}
+        confirmLabel={nameDialog === "rename" ? "Rename" : "Create"}
+        onSubmit={submitName}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Delete ${isDir ? "folder" : "file"}?`}
+        description={`Delete "${entry.name}"${isDir ? " and everything inside" : ""}? This cannot be undone.`}
+        confirmLabel="Delete"
+        onConfirm={deleteEntry}
+      />
       {isOpen && childState?.status === "loading" ? (
         <p
           className="py-0.5 pr-1 text-[11px] text-muted-foreground"
@@ -424,10 +484,11 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
     getChatTargets,
     getChatTargets,
   );
+  const [nameDialog, setNameDialog] = useState<null | "file" | "folder">(null);
 
   if (tree.settingsLoading) {
     return (
-      <p className="px-2 py-3 text-[11px] text-muted-foreground">Loading…</p>
+      <p className="px-2 py-3 text-[11px] text-muted-foreground">Loading folder…</p>
     );
   }
   const workspace = tree.active;
@@ -439,40 +500,32 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
     );
   }
 
-  const createFileInRoot = () => {
-    const name = window.prompt("File name:");
-    if (name === null) return;
-    void createAndOpenFile({
-      rpc,
-      navigate: overlayNavigate,
-      workspace,
-      directoryRelativePath: "",
-      name,
-      showCreated: tree.showCreated,
-    });
-  };
+  const createFileInRoot = () => setNameDialog("file");
+  const createFolderInRoot = () => setNameDialog("folder");
 
-  const createFolderInRoot = () => {
-    const name = window.prompt("Folder name:");
-    if (name === null) return;
-    void rpc
-      .call("createFolder", {
-        rootId: workspace.rootId,
+  const submitRootName = (name: string) => {
+    if (nameDialog === "file") {
+      void createAndOpenFile({
+        rpc,
+        navigate: overlayNavigate,
+        workspace,
         directoryRelativePath: "",
         name,
-      })
-      .then(async (result) => {
-        if (!result.ok) {
-          toast.error(result.message);
-          return;
-        }
-        await tree.showCreated(result.relativePath);
-      })
-      .catch(() => {
-        toast.error("Could not create the folder.");
+        showCreated: tree.showCreated,
       });
+      return;
+    }
+    if (nameDialog === "folder") {
+      void createFolderIn({
+        rpc,
+        workspace,
+        directoryRelativePath: "",
+        name,
+        showCreated: tree.showCreated,
+      });
+    }
   };
-  
+
   const openInFinder = () => {
     void rpc
       .call("revealInExplorer", {
@@ -483,19 +536,50 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
         if (!result.ok) toast.error(result.message);
       })
       .catch(() => {
-        toast.error("Could not open in Explorer.");
+        toast.error("Could not open the file manager.");
       });
   };
 
   const root = tree.dirs[""];
   return (
     <div className="min-h-0 flex-1 overflow-auto py-1">
+      {tree.isRerooted ? (
+        <div
+          role="status"
+          className="mx-1.5 mb-1 flex items-start gap-1 rounded-[3px] bg-state-hover px-1.5 py-1 text-[10px]"
+        >
+          <Icon name="ArrowTurnBackward" className="mt-px size-3 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate" title={workspace.rootPath}>
+              Showing {workspace.rootName} outside the pinned folder
+            </p>
+            {tree.pinned !== null ? (
+              <p className="truncate text-muted-foreground" title={tree.pinned.rootPath}>
+                Pinned: {tree.pinned.rootName}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            aria-label="Back to pinned folder"
+            onClick={() => void tree.reload()}
+            className="shrink-0 underline underline-offset-2 hover:text-foreground"
+          >
+            Back
+          </button>
+        </div>
+      ) : null}
       <div className="flex w-full items-center justify-between px-1.5 py-0.5">
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <button
               {...{ [OWN_CONTEXT_MENU_ATTR]: "" }}
               type="button"
+              aria-label={
+                tree.isRerooted
+                  ? `Back to pinned folder ${tree.pinned?.rootName ?? ""}`.trim()
+                  : `Reload folder ${workspace.rootName}`
+              }
               className="flex items-center gap-1 text-left text-[11px] font-medium text-muted-foreground"
               onClick={() => void tree.reload()}
               title={
@@ -514,24 +598,23 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
           <ContextMenuContent className="w-56">
             <ContextMenuItem onSelect={createFileInRoot}>
               <Icon name="FileText" className="size-4" />
-              Create File
+              Create file
             </ContextMenuItem>
             <ContextMenuItem onSelect={createFolderInRoot}>
               <Icon name="FolderPlus" className="size-4" />
-              Create Folder
+              Create folder
             </ContextMenuItem>
             <ContextMenuItem onSelect={openInFinder}>
               <Icon name="FolderOpen" className="size-4" />
-              Open in Explorer
+              Open in file manager
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
-              onSelect={() => {
-                copyPathToClipboard("", "Relative path copied");
-              }}
+              disabled
+              title="The folder itself has no relative path."
             >
               <Icon name="Copy" className="size-4" />
-              Copy Relative Path
+              Copy relative path
             </ContextMenuItem>
             <ContextMenuItem
               onSelect={() => {
@@ -542,7 +625,7 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
               }}
             >
               <Icon name="Copy" className="size-4" />
-              Copy Path
+              Copy path
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -557,7 +640,7 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
         </button>
       </div>
       {root?.status === "error" ? (
-        <p className="px-2 text-[11px] text-destructive">{root.message}</p>
+        <p role="alert" className="px-2 text-[11px] text-destructive">{root.message}</p>
       ) : null}
       {root?.status === "ready"
         ? root.entries.map((entry) => (
@@ -572,6 +655,17 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
             />
           ))
         : null}
+      <NameDialog
+        open={nameDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setNameDialog(null);
+        }}
+        title={nameDialog === "folder" ? "New folder" : "New file"}
+        description={`In ${workspace.rootName}`}
+        label={nameDialog === "folder" ? "Folder name" : "File name"}
+        confirmLabel="Create"
+        onSubmit={submitRootName}
+      />
     </div>
   );
 }

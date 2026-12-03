@@ -8,6 +8,34 @@ type FocusListener = () => void;
 const listeners = new Set<FocusListener>();
 let pending = false;
 
+/**
+ * "Find a file" lives in the Files tab. A request to focus it must also bring
+ * that tab back, or the panel never mounts and the pending focus waits for a
+ * tab switch the user did not ask for.
+ */
+const filesTabListeners = new Set<FocusListener>();
+let filesTabPending = false;
+
+export function requestFilesTab(): void {
+  if (filesTabListeners.size === 0) {
+    filesTabPending = true;
+    return;
+  }
+  filesTabPending = false;
+  for (const listener of Array.from(filesTabListeners)) listener();
+}
+
+export function subscribeFilesTab(listener: FocusListener): () => void {
+  filesTabListeners.add(listener);
+  if (filesTabPending) {
+    filesTabPending = false;
+    listener();
+  }
+  return () => {
+    filesTabListeners.delete(listener);
+  };
+}
+
 export function requestSearchFocus(): void {
   if (listeners.size === 0) {
     pending = true;

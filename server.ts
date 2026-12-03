@@ -1,6 +1,13 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import { rpcContract } from "./contract";
 import { hostContract } from "./host-contract";
+import {
+  ALL_SEARCH_RESULT_LIMIT,
+  DEFAULT_SEARCH_RESULT_LIMIT,
+  MAX_SEARCH_RESULT_LIMIT,
+  MIN_SEARCH_RESULT_LIMIT,
+} from "./lib/search-limit";
 import type { PathProbe } from "./src/reveal";
 import { createFile } from "./src/create-file";
 import { createFolder } from "./src/create-folder";
@@ -33,7 +40,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     host.call("statPath", { rootPath, relativePath }, { hostId });
   const onThisComputer = async (rootId: string): Promise<boolean> => {
     const root = resolveRoot(rootId);
-    if (root === undefined) throw new Error("File Explorer root expired. Choose the folder again.");
+    if (root === undefined) throw new Error("The folder list is out of date. Pick the folder again.");
     const config = await bb.sdk.system.config();
     return root.hostId === config.primaryHostId;
   };
@@ -70,7 +77,9 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   const settings = bb.settings.define({
     openByDefault: {
       type: "boolean",
-      label: "Show the pinned file explorer when BB opens",
+      label: "Show the pinned File Explorer when BB opens",
+      description:
+        "On small screens the rail stays closed until you open it.",
       default: true,
     },
     confirmDelete: {
@@ -80,29 +89,54 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     },
     showSkipped: {
       type: "boolean",
-      label: "Show hidden files and folders",
+      label: "Show skipped files and folders",
+      description:
+        "Reveals .DS_Store and the folder names you add under " +
+        "\"Folders to hide\". Nothing else is hidden.",
     },
     ignoredFolders: {
       type: "string",
-      label: "Folders to hide by default (one per line)",
+      label: "Folders to hide (one name per line)",
       description:
-        "Folder names hidden in the tree and search. Empty by default — " +
-        "add folder names (one per line) to hide them.",
+        "Folder names hidden in the tree and content search, at any depth. " +
+        "Matches the exact folder name, not a glob.",
       default: "",
       experimental_multiline: true,
     },
+    searchResultLimit: {
+      type: "number",
+      label: "Matching lines to show in text search",
+      description:
+        "Used when Show all is off. The Search text tab lists this many matching lines; " +
+        `Show more loads another batch of the same size, up to ${MAX_SEARCH_RESULT_LIMIT}.`,
+      default: DEFAULT_SEARCH_RESULT_LIMIT,
+      experimental_schema: z
+        .number()
+        .int()
+        .min(MIN_SEARCH_RESULT_LIMIT)
+        .max(MAX_SEARCH_RESULT_LIMIT),
+    },
+    searchShowAll: {
+      type: "boolean",
+      label: "Show all matching lines in text search",
+      description:
+        "Loads every match instead of a first batch, up to " +
+        `${ALL_SEARCH_RESULT_LIMIT.toLocaleString("en-US")} lines for safety. ` +
+        "Large repositories can be slow; the batch size setting is ignored.",
+      default: false,
+    },
     treeRoot: {
       type: "string",
-      label: "Root folder for personal threads",
+      label: "Folder for personal (non-project) threads",
       description:
-        "Absolute path or ~/ path used only for BB personal threads. Project threads always show their project workspace.",
+        "Absolute path or ~/ path, for example ~/Documents. Project threads always show their project workspace.",
       default: "",
     },
     searchRoots: {
       type: "string",
-      label: "Folders to search for paths mentioned in chat (one per line)",
+      label: "Folders to search for paths in chat (one per line)",
       description:
-        "Each folder and its immediate subfolders can host a revealed path, so an unregistered folder like ~/Documents/Agent-Harness still resolves.",
+        "Each folder and its immediate subfolders are searched, so paths outside your project still resolve. Example: ~/Documents",
       default: "~/Documents",
     },
   });
@@ -176,7 +210,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     listDir: (input) => listDir(input, ({ hostId, ...request }) =>
       host.call("listDirectory", request, { hostId })),
     revealInExplorer: async (input) => {
-      if (!await onThisComputer(input.rootId)) return { ok: false, message: "This file is on another computer." };
+      if (!await onThisComputer(input.rootId)) return { ok: false, message: "This item is on another computer. Open it from that computer." };
       return revealInExplorer(input);
     },
     createFile: async (input) => {
@@ -202,7 +236,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     searchInFiles: async (input) => {
       const root = resolveRoot(input.rootId);
       if (root === undefined) {
-        throw new Error("This file explorer panel is out of date — reopen it and try again.");
+        throw new Error("The folder list is out of date. Reopen File Explorer and try again.");
       }
       const result = await host.call("searchInFiles", {
         rootPath: root.rootPath,
@@ -223,7 +257,7 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
     replaceInFiles: async (input) => {
       const root = resolveRoot(input.rootId);
       if (root === undefined) {
-        return { ok: false as const, message: "This file explorer panel is out of date — reopen it and try again." };
+        return { ok: false as const, message: "The folder list is out of date. Reopen File Explorer and try again." };
       }
       const result = await replaceInFiles(
         hostFileStore(root.hostId, root.rootPath),

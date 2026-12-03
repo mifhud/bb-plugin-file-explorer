@@ -1,6 +1,6 @@
 ## Project Overview
 
-**bb-plugin-file-explorer** is a [BB](https://getbb.app) plugin that keeps a file explorer open across threads. Choose a project source or thread workspace as its pinned folder. Switching threads leaves the folder, expanded directories, and selection in place. Built with TypeScript, React 19, and Tailwind CSS.
+**bb-plugin-file-explorer** is a [BB](https://getbb.app) plugin that keeps a file explorer open across threads. Choose a project source or thread workspace as its pinned folder. The tree stays mounted while you navigate; opening a thread in another project follows that project's folder, while the New Thread page keeps the pinned choice. Built with TypeScript, React 19, and Tailwind CSS.
 
 The rail carries two tabs — **Files** (name/path search) and **Search text** (content search with replace) — and integrates with chat by revealing paths written in messages, including bare filenames resolved via a name index over the search roots.
 
@@ -23,7 +23,7 @@ bun test              # Run the unit tests
   - `experimental_appOverlay` → `GlobalFileExplorerRail` (the persistent right rail)
   - `experimental_threadHeaderAction` → `FileExplorerHeaderAction` (toggle button + chat path bridge)
   - `sidebarFooterAction` → toggle rail open (icon: `FileText`)
-  - `commandPaletteAction` ×2 → "File Explorer: find a file" (opens + focuses search) and "File Explorer: show pinned folder"
+  - `commandPaletteAction` ×2 → "File Explorer: find a file" (opens, switches to the Files tab, focuses search) and "File Explorer: open panel"
   - `composer.customize` for `NewThreadFileExplorerAction` (new-thread scope) and `ChatDraftBridge` (thread/queued-message/side-chat/new-thread scopes)
 
 ### Contracts
@@ -47,7 +47,7 @@ bun test              # Run the unit tests
 - **`create-folder.ts`** — Create a folder from a user-typed name. Validates, checks collisions, writes via `bb.sdk.files.mkdir`.
 - **`rename-entry.ts`** — Rename a file or folder. Validates name, checks collisions, performs `bb.sdk.files.rename`. The tree root is refused.
 - **`delete-entry.ts`** — Delete a file or folder. The tree root is refused. Folders are removed recursively.
-- **`os-actions.ts`** — OS-level actions that must run on the machine hosting the files: `revealInExplorer` (cross-platform: `open -R` on macOS, `explorer /select` on Windows, `xdg-open` on Linux; WSL-aware).
+- **`os-actions.ts`** — OS-level actions that must run on the machine hosting the files: `revealInExplorer` (cross-platform: `open -R` on macOS, `explorer /select` on Windows, `xdg-open` on the containing folder on Linux; WSL-aware).
 - **`ignore.ts`** — Skip patterns. Exports `shouldSkip` (checks `SKIP_FILE_NAMES` / ignored dirs against a `TreeEntry`) and `sortEntries` (directories first, then alphabetical).
 - **`git-ignore.ts`** — Git ignore annotation. Uses `git check-ignore -z --stdin` to determine which files are ignored. Returns null set when git is unavailable.
 - **`entry-name.ts`** — Validates user-typed filenames (bare name, no path separators, not `.`/`..`, not empty).
@@ -56,11 +56,12 @@ bun test              # Run the unit tests
 
 ### Components (`components/`)
 
-- **`GlobalFileExplorerRail.tsx`** — The right-side rail container. Mounted once per BB window (navigation never unmounts it). Manages two tabs (Files/Search text), pinned root selector, rail open/close, resize handle, and refresh button. Persists pinned root and active tab to localStorage. The rail as a whole suppresses the browser's own right-click menu (`native-context-menu.ts`); editable fields and selected text keep it.
+- **`GlobalFileExplorerRail.tsx`** — The right-side rail container. Mounted once per BB window (navigation never unmounts it). Manages two tabs (Files/Search text), pinned root selector, rail open/close, resize handle, and a reload button that refetches the folder list and the tree. Follows the current thread's project unless the New Thread page keeps the pinned choice. Persists pinned root and active tab to localStorage. Subscribes to `subscribeFilesTab` so command-palette focus requests mount the Files tab first. The rail as a whole suppresses the browser's own right-click menu (`native-context-menu.ts`); editable fields and selected text keep it.
 - **`FileExplorerPanel.tsx`** — Tree view container. Combines `FileExplorerSearchBox`/`FileExplorerSearchResults` when searching, otherwise `FileExplorerBody`.
-- **`FileExplorerSearch.tsx`** — Search box (debounced, 280ms, min 2 chars, limit 20) with inline results list. Results sorted with active workspace first. Selecting a result reveals it in the tree via the same path as chat anchors.
-- **`FileContentSearchPanel.tsx`** — Content search panel with query input, replace input, match options (case/whole-word/regex toggles), and replace-all button. Groups matches by file with per-file replace action.
-- **`FileExplorerBody.tsx`** — Tree body rendering. Recursive `TreeRow` component with context menu, git-ignore dimming, twistie expand/collapse, and root-level create/reload controls. Row and root-label buttons carry `OWN_CONTEXT_MENU_ATTR`, which hands their right-clicks to Radix instead of the rail's native-menu guard.
+- **`FileExplorerSearch.tsx`** — Search box (debounced, 280ms, min 2 chars, limit `FILE_SEARCH_LIMIT = 20`) with inline results list. Reports errors, the too-short state, the empty state, and a footer when the list is full. Results sorted with active workspace first. Selecting a result reveals it in the tree via the same path as chat anchors.
+- **`FileContentSearchPanel.tsx`** — Content search panel with query input, replace input, match options (case/whole-word/regex toggles), and replace-all button. Groups matches by file with per-file replace action, shows a folder-scope chip, filter labels/chips, matching-line counts, truncation copy, and a confirmation dialog before replacing. A truncated result shows **Show more**, which searches again with one more configured batch. `refreshToken` re-runs the search when the rail reloads.
+- **`FileExplorerBody.tsx`** — Tree body rendering. Recursive `TreeRow` component with context menu, git-ignore dimming, twistie expand/collapse, and root-level create/reload controls. Create and rename open `NameDialog`; delete opens `ConfirmDialog` when `confirmDelete` is on. A re-rooted tree shows a banner with a **Back** action to the pinned folder. Row and root-label buttons carry `OWN_CONTEXT_MENU_ATTR`, which hands their right-clicks to Radix instead of the rail's native-menu guard.
+- **`EntryDialog.tsx`** — Reusable `NameDialog` (validated file/folder name, inline error) and `ConfirmDialog` (explicit consequence + destructive action). Replaces `window.prompt`/`window.confirm` so names are checked before a round trip and destructive actions read like actions.
 - **`FileExplorerHeaderAction.tsx`** — Thread header button bundle: `ChatPathBridge` + toggle rail button. Listens for rail open/close events.
 - **`NewThreadFileExplorerAction.tsx`** — New thread composer button (icon: `FileText`). Also registers surface navigation for the null-thread route.
 - **`RailResizeHandle.tsx`** — Drag-to-resize with pointer events. Keyboard accessible (ArrowLeft/ArrowRight, 16px steps). Double-click resets to 216px default.
@@ -77,7 +78,9 @@ bun test              # Run the unit tests
 - **`chat-draft-bus.ts`** — Bus for adding paths to open chat drafts. Stack-based (last registered composer wins). Scope keys derived from `PluginComposerScope` (thread, queued-message, side-chat, new-thread).
 - **`chat-path-buttons.ts`** — DOM scanner that mounts "reveal in tree" buttons on chat path links. Caches verdicts per thread with TTL. Uses `createTimedCache` for path existence and anchor fixes.
 - **`reveal-bus.ts`** — One-slot hand-off between chat content scripts and the mounted tree. Pending requests are delivered when the tree subscribes.
-- **`search-focus-bus.ts`** — One-slot hand-off for command-palette "find a file" focus requests.
+- **`search-focus-bus.ts`** — One-slot hand-off for command-palette "find a file" focus requests, plus `requestFilesTab`/`subscribeFilesTab` so the Files tab mounts before the focus lands.
+- **`search-limit.ts`** — Search text batch sizing: `DEFAULT_SEARCH_RESULT_LIMIT` (500), `MIN_SEARCH_RESULT_LIMIT` (50), `MAX_SEARCH_RESULT_LIMIT` (5,000), `ALL_SEARCH_RESULT_LIMIT` (20,000 safety ceiling for Show all), and `normalizeSearchResultLimit` to clamp the stored setting.
+- **`error-text.ts`** — `readableError(cause, fallback)` turns transport failures into the caller's friendly sentence while keeping server-authored messages; `errorDetail(cause)` returns raw text for a tooltip or log.
 - **`surface-navigation.ts`** — Registers and resolves `useBbNavigate` per thread route. Keyed by threadId (or "new-thread").
 - **`native-context-menu.ts`** — Suppresses the browser's own right-click menu inside the rail, where the Back/Reload/Inspect list has no business. Menu-owning elements (`OWN_CONTEXT_MENU_ATTR`), editable fields, and non-empty selections keep the native menu; Radix owns its clicks untouched, because a `preventDefault` that lands first would suppress Radix's handler too. Exports `installNativeContextMenuGuard`, `shouldKeepNativeContextMenu`, `OWN_CONTEXT_MENU_ATTR`.
 - **`timed-cache.ts`** — Per-scope TTL cache for verdicts (default 10min for path cache). Used by `chat-path-buttons.ts`.
@@ -90,9 +93,9 @@ bun test              # Run the unit tests
 
 ### Hooks (`hooks/`)
 
-- **`useWorkspaceTree.ts`** — Tree state management: expansion, selection, loading/error states, re-rooting, visible reveal injection. Calls `listDir` RPC with caching. Subscribes to `reveal-bus` for chat-triggered reveals. The `reveal` callback returns `Revealed | null` (workspace, relativePath, isDirectory). Exposed: `confirmDelete`, `settingsLoading`, `active`, `isRerooted`, `dirs`, `expanded`, `selected`, `setSelected`, `reveal`, `toggleDir`, `showCreated`, `foregetPath`, `reload`.
-- **`useFileSearch.ts`** — File name search. Debounced (280ms), min 2 chars, limit 20. Calls `searchFiles` RPC. Results sorted with active workspace first. Selecting a result reveals it in the tree.
-- **`useSearchInFiles.ts`** — Content search. Debounced (320ms), min 2 chars, limit 500. Calls `searchInFiles` and `replaceInFiles` RPC. Groups matches by file. Options: matchCase, wholeWord, useRegex.
+- **`useWorkspaceTree.ts`** — Tree state management: expansion, selection, loading/error states, re-rooting, visible reveal injection. Calls `listDir` RPC with caching. Subscribes to `reveal-bus` for chat-triggered reveals. The `reveal` callback returns `Revealed | null` (workspace, relativePath, isDirectory). `refreshToken` reloads the visible folders when the rail's reload button fires. Exposed: `confirmDelete`, `settingsLoading`, `active`, `pinned`, `isRerooted`, `dirs`, `expanded`, `selected`, `setSelected`, `reveal`, `toggleDir`, `showCreated`, `foregetPath`, `reload`.
+- **`useFileSearch.ts`** — File name search. Debounced (280ms), min 2 chars, limit `FILE_SEARCH_LIMIT = 20`. Calls `searchFiles` RPC. Results sorted with active workspace first. Selecting a result reveals it in the tree. Exposes `error`, `tooShort`, `hasRoot`, and `atLimit` for the panel's states.
+- **`useSearchInFiles.ts`** — Content search. Debounced (320ms), min 2 chars. The first batch uses the `searchResultLimit` setting (default 500, max 5,000); `showMore` searches again with another batch. With `searchShowAll` on, it uses the 20,000-line safety budget instead. Calls `searchInFiles` and `replaceInFiles` RPC. Groups matches by file. Options: matchCase, wholeWord, useRegex.
 - **`useBrowserDimmingModal.ts`** — No-op stub (host app injects the real implementation at build time).
 
 ## Key Patterns
@@ -158,6 +161,7 @@ When a path lands in another registered project, the tree **re-roots** there rat
 
 - `searchInFiles` (RPC) resolves the pinned root and hands the search to the **host** (`host.call("searchInFiles")`), so the files never cross the host bridge and a root on another paired host searches there
 - `src/host-search.ts` runs **ripgrep** (npm `ripgrep`, WASM, bundled into `host.js` — no binary on the host) rooted at the pinned root via a synthetic guest preopen (`GUEST_ROOT`, because a guest `.` resolves against the worker cwd, which is `/`), streaming `--json` rows and stopping collection at `limit`
+- The limit is the first batch, not a ceiling: `searchResultLimit` sets the default (500), and **Show more** re-runs the search with another batch up to `MAX_SEARCH_RESULT_LIMIT` (5,000). `searchShowAll` instead requests `ALL_SEARCH_RESULT_LIMIT` (20,000), the safety ceiling; the RPC schema accepts that maximum.
 - ripgrep is the candidate filter, the JavaScript matcher stays the authority: every line it reports goes through `matchLine` (in `search-in-files.ts`), so highlight, `lineMatches`, and replace agree
 - The run is `--no-ignore --hidden`, plus globs for `ignoredFolders`, `SKIP_FILE_NAMES`, and `BINARY_EXTENSIONS`: a file the tree shows must be a file the search reads
 - Fallback: a pattern the Rust engine refuses (lookaround, say) or a ripgrep run that exits 2 falls back to the walk in `search-in-files.ts` (`searchInFiles`, BFS bounded to 4000 files, 24 depth, 1MB per file) over a local `node:fs` reader
@@ -283,12 +287,14 @@ Defined in `server.ts` via `bb.settings.define`:
 
 | Setting          | Type               | Label                                         | Default         | Notes                                            |
 | ---------------- | ------------------ | --------------------------------------------- | --------------- | ------------------------------------------------ |
-| `openByDefault`  | boolean            | Show the pinned file explorer when BB opens   | `true`          | Controls rail visibility on startup              |
-| `confirmDelete`  | boolean            | Confirm before deleting files and folders     | `true`          | Safety dialog for delete/rename                  |
-| `showSkipped`    | boolean            | Show hidden files and folders                 | `false`         | Reveals `.git`, `node_modules`, etc.             |
-| `ignoredFolders` | string (multiline) | Folders to hide by default                    | `""` (empty)    | Folder names hidden in tree and search; one name per line; leave empty to hide nothing |
-| `treeRoot`       | string             | Root folder for personal threads              | `""`            | `~/Documents`-style path for BB personal threads |
-| `searchRoots`    | string (multiline) | Folders to search for paths mentioned in chat | `"~/Documents"` | Each folder + immediate subdirs searchable       |
+| `openByDefault`  | boolean            | Show the pinned File Explorer when BB opens   | `true`          | Controls rail visibility on startup; compact screens start closed |
+| `confirmDelete`  | boolean            | Confirm before deleting files and folders     | `true`          | Safety dialog before delete                      |
+| `showSkipped`    | boolean            | Show skipped files and folders                | `false`         | Reveals `.DS_Store` and the `ignoredFolders` names |
+| `ignoredFolders` | string (multiline) | Folders to hide (one name per line)           | `""` (empty)    | Exact folder names hidden at any depth in tree and content search; `.DS_Store` is always hidden, no folders are hidden until a name is added |
+| `searchResultLimit` | number          | Matching lines to show in text search         | `500`           | First batch size for Search text (50–5,000); Show more adds another batch up to the max; ignored when Show all is on |
+| `searchShowAll`  | boolean            | Show all matching lines in text search        | `false`         | Loads every match up to a 20,000-line safety ceiling; can be slow on large repositories |
+| `treeRoot`       | string             | Folder for personal (non-project) threads     | `""`            | `~/Documents`-style path for BB personal threads |
+| `searchRoots`    | string (multiline) | Folders to search for paths in chat (one per line) | `"~/Documents"` | Each folder + immediate subdirs searchable       |
 
 
 ## Testing
@@ -328,6 +334,7 @@ e
 | `src/delete-entry.test.ts` | Delete with recursive folder removal |
 | `src/git-ignore.test.ts` | Git ignore pattern annotation |
 |`src/search-in-files.test.ts`|Content search and replace with hash-conditional writes|
+|`lib/search-limit.test.ts`|Search text limit clamping and fallbacks|
 |`src/host-search.test.ts`|Host search via ripgrep: line/column mapping, options, ignored folders, binaries, limit, fallback|
 | `src/text-match.test.ts` | Regex/text matching (literal, case, whole-word, regex) |
 | `src/pool.test.ts` | Bounded concurrency mapLimit |

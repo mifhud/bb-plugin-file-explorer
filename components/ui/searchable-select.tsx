@@ -29,6 +29,8 @@ export interface SearchableSelectProps {
   triggerTitle?: string;
   searchPlaceholder?: string;
   listAriaLabel?: string;
+  /** Shown when the filter leaves nothing to pick. */
+  emptyLabel?: string;
 }
 
 /**
@@ -56,6 +58,7 @@ export function SearchableSelect({
   triggerTitle,
   searchPlaceholder = "Search…",
   listAriaLabel,
+  emptyLabel = "No matching option",
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -204,7 +207,7 @@ export function SearchableSelect({
           >
             {filtered.length === 0 ? (
               <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
-                No matching option
+                {emptyLabel}
               </p>
             ) : (
               filtered.map((option, index) => {

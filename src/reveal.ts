@@ -224,7 +224,12 @@ export async function resolveInWorkspace(
   probe = resilientProbe(bb, probe);
   const result = await workspaceForThread(bb, input.threadId);
   if (!result.ok) {
-    return { ok: false, message: `No workspace for this thread (${result.reason})` };
+    const message = result.reason === "no_environment"
+      ? "This thread has no workspace yet. Open a project thread or choose a folder."
+      : result.reason === "no_checkout"
+        ? "This thread's workspace has no checkout yet. Open a project thread or choose a folder."
+        : "This thread is unavailable. Open a project thread or choose a folder.";
+    return { ok: false, message };
   }
   const workspace = result.workspace;
 
@@ -264,7 +269,7 @@ export async function resolveInWorkspace(
   if (elsewhere !== null) {
     return { ok: true, relativePath: elsewhere.relativePath, isDirectory: elsewhere.isDirectory, root: elsewhere.root };
   }
-  return { ok: false, message: `Not found in any project: ${input.path}` };
+  return { ok: false, message: `Could not find "${input.path}" in this folder or the search roots.` };
 }
 
 /** Resolve a file against the pinned navigator root, independent of the route. */
@@ -277,7 +282,7 @@ export async function resolveInRoot(
 ): Promise<RevealResult> {
   probe = resilientProbe(bb, probe);
   const root = resolveRoot(input.rootId);
-  if (root === undefined) throw new Error("File Explorer root expired. Choose the folder again.");
+  if (root === undefined) throw new Error("The folder list is out of date. Pick the folder again.");
   const workspace: Workspace = {
     environmentId: null,
     hostId: root.hostId,
@@ -317,7 +322,7 @@ export async function resolveInRoot(
   if (elsewhere !== null) {
     return { ok: true, relativePath: elsewhere.relativePath, isDirectory: elsewhere.isDirectory, root: elsewhere.root };
   }
-  return { ok: false, message: `Not found in any project: ${input.path}` };
+  return { ok: false, message: `Could not find "${input.path}" in this folder or the search roots.` };
 }
 
 /**
@@ -400,7 +405,7 @@ export async function searchFilesInRoot(
   ignoredDirs: Set<string>,
 ): Promise<{ hits: SearchHit[] }> {
   const root = resolveRoot(input.rootId);
-  if (root === undefined) throw new Error("File Explorer root expired. Choose the folder again.");
+  if (root === undefined) throw new Error("The folder list is out of date. Pick the folder again.");
   const here: RevealRoot = {
     hostId: root.hostId,
     rootPath: root.rootPath,

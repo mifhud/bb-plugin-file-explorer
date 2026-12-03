@@ -3,7 +3,7 @@ import { FileExplorerHeaderAction } from "@/components/FileExplorerHeaderAction"
 import { GlobalFileExplorerRail } from "@/components/GlobalFileExplorerRail";
 import { NewThreadFileExplorerAction } from "@/components/NewThreadFileExplorerAction";
 import { ChatDraftBridge } from "@/components/ChatDraftBridge";
-import { requestSearchFocus } from "@/lib/search-focus-bus";
+import { requestFilesTab, requestSearchFocus } from "@/lib/search-focus-bus";
 import { toggleRailOpen, writeStoredOpen } from "@/lib/rail-state";
 
 export default definePluginApp((app) => {
@@ -39,13 +39,14 @@ export default definePluginApp((app) => {
     title: "File Explorer: find a file",
     run: () => {
       writeStoredOpen(true);
+      requestFilesTab();
       requestSearchFocus();
     },
   });
 
   app.slots.commandPaletteAction({
     id: "open-file-explorer",
-    title: "File Explorer: show pinned folder",
+    title: "File Explorer: open panel",
     run: () => {
       writeStoredOpen(true);
     },

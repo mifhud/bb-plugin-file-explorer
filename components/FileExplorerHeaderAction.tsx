@@ -18,12 +18,14 @@ export function FileExplorerHeaderAction({ threadId }: { threadId: string }) {
   return (
     <>
       <ChatPathBridge threadId={threadId} />
-      <Button type="button" variant="ghost" size="icon" className="size-7"
-        aria-label={open ? "Hide file explorer" : "Show file explorer"}
-        aria-pressed={open}
-        onClick={toggleRailOpen}>
-        <Icon name="FileText" className="size-4" />
-      </Button>
+      <span className="inline-flex" title={open ? "Hide File Explorer" : "Show File Explorer"}>
+        <Button type="button" variant="ghost" size="icon" className="size-7"
+          aria-label={open ? "Hide File Explorer" : "Show File Explorer"}
+          aria-pressed={open}
+          onClick={toggleRailOpen}>
+          <Icon name="FileText" className="size-4" />
+        </Button>
+      </span>
     </>
   );
 }

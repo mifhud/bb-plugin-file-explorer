@@ -13,7 +13,14 @@ function folderOf(relativePath: string): string {
   return cut === -1 ? "" : relativePath.slice(0, cut);
 }
 
-export function FileExplorerSearchBox({ search }: { search: SearchModel }) {
+export function FileExplorerSearchBox({
+  search,
+  disabled = false,
+}: {
+  search: SearchModel;
+  disabled?: boolean;
+}) {
+  const placeholder = disabled ? "Choose a folder to search" : "Search files";
   return (
     <div className="flex shrink-0 items-center gap-1 border-b border-sidebar-border px-1.5 py-1">
       <Icon name="Search" className="size-3 shrink-0 text-muted-foreground" />
@@ -23,11 +30,12 @@ export function FileExplorerSearchBox({ search }: { search: SearchModel }) {
         value={search.query}
         onChange={(event) => search.setQuery(event.target.value)}
         onKeyDown={search.onKeyDown}
-        placeholder="Search files"
-        aria-label="Search files"
+        placeholder={placeholder}
+        aria-label={placeholder}
+        disabled={disabled}
         autoComplete="off"
         spellCheck={false}
-        className="min-w-0 flex-1 bg-transparent py-0.5 text-[11px] leading-5 text-sidebar-foreground outline-none placeholder:text-muted-foreground"
+        className="min-w-0 flex-1 bg-transparent py-0.5 text-[11px] leading-5 text-sidebar-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
       />
       {search.isActive ? (
         <button
@@ -89,29 +97,47 @@ function ResultRow({
 }
 
 export function FileExplorerSearchResults({ search }: { search: SearchModel }) {
-  if (search.isEmpty) {
+  if (search.error !== null) {
+    return (
+      <p role="alert" className="px-2 py-3 text-[11px] text-destructive">
+        {search.error}
+      </p>
+    );
+  }
+  if (search.tooShort) {
     return (
       <p className="px-2 py-3 text-[11px] text-muted-foreground">
-        Nothing matched. Press Enter to try the path as written.
+        Type at least 2 characters to search.
       </p>
     );
   }
   if (search.hits.length === 0) {
-    return (
+    return search.isSearching ? (
       <p className="px-2 py-3 text-[11px] text-muted-foreground">Searching…</p>
-    );
+    ) : search.isEmpty ? (
+      <p className="px-2 py-3 text-[11px] text-muted-foreground">
+        No files match in this folder. Press Enter to resolve the text as a path.
+      </p>
+    ) : null;
   }
   return (
-    <div className="min-h-0 flex-1 overflow-auto py-1">
-      {search.hits.map((hit, index) => (
-        <ResultRow
-          key={hit.absolutePath}
-          hit={hit}
-          isActive={index === search.activeIndex}
-          onSelect={() => search.select(hit)}
-          onHover={() => search.setActiveIndex(index)}
-        />
-      ))}
-    </div>
+    <>
+      <div className="min-h-0 flex-1 overflow-auto py-1">
+        {search.hits.map((hit, index) => (
+          <ResultRow
+            key={hit.absolutePath}
+            hit={hit}
+            isActive={index === search.activeIndex}
+            onSelect={() => search.select(hit)}
+            onHover={() => search.setActiveIndex(index)}
+          />
+        ))}
+      </div>
+      {search.atLimit ? (
+        <p className="shrink-0 border-t border-sidebar-border px-2 py-1 text-[10px] text-muted-foreground">
+          Showing the first 20 — refine the query to see more.
+        </p>
+      ) : null}
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { ALL_SEARCH_RESULT_LIMIT } from "./lib/search-limit";
 import { fileSearchMatchSchema, treeEntrySchema } from "./shared";
 
 export const hostContract = defineRpcContract({
@@ -27,7 +28,7 @@ export const hostContract = defineRpcContract({
       matchCase: z.boolean(),
       wholeWord: z.boolean(),
       useRegex: z.boolean(),
-      limit: z.number().int().min(1).max(1000),
+      limit: z.number().int().min(1).max(ALL_SEARCH_RESULT_LIMIT),
       ignoredFolders: z.array(z.string()).max(200),
       include: z.string(),
       /** Comma-separated globs the search skips. */

@@ -35,7 +35,7 @@ export async function createFile(
   if (root === undefined) {
     return {
       ok: false,
-      message: "This file explorer panel is out of date — reopen it and try again.",
+      message: "The folder list is out of date. Reopen File Explorer and try again.",
     };
   }
 
@@ -95,7 +95,7 @@ export async function createFile(
   } catch (cause) {
     return {
       ok: false,
-      message: cause instanceof Error ? cause.message : "Could not create the file.",
+      message: cause instanceof Error ? cause.message : `Could not create "${name}".`,
     };
   }
 }

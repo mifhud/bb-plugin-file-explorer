@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import { resolveRoot } from "./roots";
 import { resolveUnderRoot } from "./paths";
@@ -23,7 +25,7 @@ export interface WorkspacePathInput {
 function resolveExisting(input: WorkspacePathInput): string {
   const root = resolveRoot(input.rootId);
   if (root === undefined) {
-    throw new Error("This file explorer panel is out of date — reopen it and try again.");
+    throw new Error("The folder list is out of date. Reopen File Explorer and try again.");
   }
   return resolveUnderRoot(root.rootPath, input.relativePath);
 }
@@ -56,7 +58,8 @@ function spawnDetached(command: string, args: string[]): void {
 
 /**
  * Reveal the item in the desktop file manager (Finder / Explorer / Files).
- * `open -R` selects the file in its parent folder rather than opening it.
+ * `open -R` and `explorer /select` select the file in its parent folder;
+ * Linux has no portable "select" call, so `xdg-open` opens the parent folder.
  */
 export async function revealInExplorer(
   input: WorkspacePathInput,
@@ -83,10 +86,15 @@ export async function revealInExplorer(
       spawnDetached("/mnt/c/Windows/explorer.exe", [`/select,${winPath}`]);
       return { ok: true };
     }
-    await execFileAsync("xdg-open", [absolute]);
+    // xdg-open on a file launches the file's default app, not its folder.
+    // Open the containing folder so the action reveals rather than edits.
+    const target = await stat(absolute);
+    await execFileAsync("xdg-open", [
+      target.isDirectory() ? absolute : path.dirname(absolute),
+    ]);
     return { ok: true };
   } catch (cause) {
-    return fail(cause, "Could not open in Explorer.");
+    return fail(cause, "Could not open the file manager.");
   }
 }
 

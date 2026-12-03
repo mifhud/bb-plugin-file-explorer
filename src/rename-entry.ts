@@ -39,7 +39,7 @@ export async function renameEntry(
   if (root === undefined) {
     return {
       ok: false,
-      message: "This file explorer panel is out of date — reopen it and try again.",
+      message: "The folder list is out of date. Reopen File Explorer and try again.",
     };
   }
 
@@ -110,7 +110,7 @@ export async function renameEntry(
   } catch (cause) {
     return {
       ok: false,
-      message: cause instanceof Error ? cause.message : "Could not rename the item.",
+      message: cause instanceof Error ? cause.message : `Could not rename "${input.relativePath}".`,
     };
   }
 

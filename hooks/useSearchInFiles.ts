@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRpc } from "@get-bb/plugin-sdk/app";
+import { useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { readableError } from "@/lib/error-text";
+import {
+  ALL_SEARCH_RESULT_LIMIT,
+  MAX_SEARCH_RESULT_LIMIT,
+  normalizeSearchResultLimit,
+} from "@/lib/search-limit";
 import type { rpcContract } from "../contract";
 import type { FileSearchMatch, Workspace } from "../shared";
 
@@ -8,7 +14,6 @@ import type { FileSearchMatch, Workspace } from "../shared";
 const MIN_QUERY_LENGTH = 2;
 /** Long enough to skip the middle of a typed word, short enough to feel live. */
 const DEBOUNCE_MS = 320;
-const LIMIT = 500;
 
 export interface SearchOptions {
   matchCase: boolean;
@@ -30,6 +35,7 @@ export interface FileGroup {
 
 export function useSearchInFiles(root: Workspace | null) {
   const rpc = useRpc<typeof rpcContract>();
+  const { values } = useSettings();
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
   const [include, setInclude] = useState("");
@@ -41,10 +47,23 @@ export function useSearchInFiles(root: Workspace | null) {
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  /** null means "use the configured first page"; a number is a Show more batch. */
+  const [largerLimit, setLargerLimit] = useState<number | null>(null);
   const requestId = useRef(0);
 
   const rootId = root?.rootId ?? null;
   const trimmed = query.trim();
+  const showAll = values?.searchShowAll === true;
+  const configuredLimit = showAll
+    ? ALL_SEARCH_RESULT_LIMIT
+    : normalizeSearchResultLimit(values?.searchResultLimit);
+  const limit = largerLimit ?? configuredLimit;
+
+  // A new query, option, filter, or root starts again from the configured
+  // first page: the previous Show more belongs to the previous search.
+  useEffect(() => {
+    setLargerLimit(null);
+  }, [rootId, trimmed, options, include, exclude, configuredLimit]);
 
   useEffect(() => {
     if (rootId === null || trimmed.length < MIN_QUERY_LENGTH) {
@@ -64,7 +83,7 @@ export function useSearchInFiles(root: Workspace | null) {
           rootId,
           query: trimmed,
           ...options,
-          limit: LIMIT,
+          limit,
           include,
           exclude,
         })
@@ -79,11 +98,11 @@ export function useSearchInFiles(root: Workspace | null) {
           setMatches([]);
           setTruncated(false);
           setIsSearching(false);
-          setError(cause instanceof Error ? cause.message : String(cause));
+          setError(readableError(cause, "Could not search these files."));
         });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [rpc, rootId, trimmed, options, refreshKey, include, exclude]);
+  }, [rpc, rootId, trimmed, options, refreshKey, include, exclude, limit]);
 
   /** A pinned root or workspace switch clears everything, including filters. */
   useEffect(() => {
@@ -116,6 +135,11 @@ export function useSearchInFiles(root: Workspace | null) {
     setRefreshKey((key) => key + 1);
   }, []);
 
+  /** Search again with one more configured batch, up to the hard maximum. */
+  const showMore = useCallback(() => {
+    setLargerLimit(Math.min(MAX_SEARCH_RESULT_LIMIT, limit + configuredLimit));
+  }, [configuredLimit, limit]);
+
   const toggleOption = useCallback((key: keyof SearchOptions) => {
     setOptions((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
@@ -129,6 +153,7 @@ export function useSearchInFiles(root: Workspace | null) {
     setError(null);
     setTruncated(false);
     setIsSearching(false);
+    setLargerLimit(null);
   }, []);
 
   const runReplace = useCallback(
@@ -150,7 +175,7 @@ export function useSearchInFiles(root: Workspace | null) {
         }
         const changed = result.files.filter((file) => file.replaced > 0);
         if (result.totalReplaced === 0) {
-          toast.info("Nothing to replace.");
+          toast.info("No matches were replaced. The files may have changed — search again.");
         } else {
           toast.success(
             `Replaced ${result.totalReplaced} ${
@@ -163,7 +188,7 @@ export function useSearchInFiles(root: Workspace | null) {
         }
         refresh();
       } catch (cause) {
-        toast.error(cause instanceof Error ? cause.message : "Could not replace.");
+        toast.error(readableError(cause, "Could not replace the matches."));
       } finally {
         setIsReplacing(false);
       }
@@ -190,6 +215,14 @@ export function useSearchInFiles(root: Workspace | null) {
     error,
     clear,
     refresh,
+    showMore,
+    /** The budget this run used; the footer reports it. */
+    limit,
+    /** "Show all" is on: the run uses the safety budget instead of a batch. */
+    showAll,
+    /** A truncated run can ask for another batch until the hard maximum. */
+    canShowMore: !showAll && truncated && limit < MAX_SEARCH_RESULT_LIMIT,
+    atLimit: truncated && limit >= MAX_SEARCH_RESULT_LIMIT,
     runReplace,
     replaceAll: () => runReplace(groups.map((group) => group.relativePath)),
     /** The query is long enough and something was actually searched. */

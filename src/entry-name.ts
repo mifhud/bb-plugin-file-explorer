@@ -9,10 +9,10 @@ export type EntryNameCheck =
 export function validateEntryName(raw: string): EntryNameCheck {
   const name = raw.trim();
   if (name === "") {
-    return { ok: false, message: "The name cannot be empty." };
+    return { ok: false, message: "Enter a name first." };
   }
   if (/[\\/]/u.test(name) || name === "." || name === "..") {
-    return { ok: false, message: "The name must be a single name, not a path." };
+    return { ok: false, message: "Use a single name, without slashes." };
   }
   return { ok: true, name };
 }

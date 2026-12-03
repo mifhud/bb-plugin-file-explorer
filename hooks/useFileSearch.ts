@@ -7,6 +7,7 @@ import {
 } from "react";
 import { useBbContext, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
+import { readableError } from "@/lib/error-text";
 import { openWorkspaceFile } from "@/lib/open-preview";
 import { surfaceNavigation } from "@/lib/surface-navigation";
 import { subscribeSearchFocus } from "@/lib/search-focus-bus";
@@ -18,7 +19,7 @@ import type { useWorkspaceTree } from "@/hooks/useWorkspaceTree";
 const MIN_QUERY_LENGTH = 2;
 /** Long enough to skip the middle of a pasted path, short enough to feel typed. */
 const DEBOUNCE_MS = 280;
-const LIMIT = 20;
+export const FILE_SEARCH_LIMIT = 20;
 
 type TreeModel = ReturnType<typeof useWorkspaceTree>;
 
@@ -36,6 +37,7 @@ export function useFileSearch(tree: TreeModel) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Answers can arrive out of order; only the newest query owns the list. */
@@ -49,23 +51,27 @@ export function useFileSearch(tree: TreeModel) {
     if (rootId === null || trimmed.length < MIN_QUERY_LENGTH) {
       requestId.current += 1;
       setHits([]);
+      setError(null);
       setIsSearching(false);
       return;
     }
     const id = (requestId.current += 1);
     setIsSearching(true);
+    setError(null);
     const timer = setTimeout(() => {
       void rpc
-        .call("searchFilesInRoot", { rootId, query: trimmed, limit: LIMIT })
+        .call("searchFilesInRoot", { rootId, query: trimmed, limit: FILE_SEARCH_LIMIT })
         .then((result) => {
           if (requestId.current !== id) return;
           setHits(result.hits);
+          setError(null);
           setActiveIndex(0);
           setIsSearching(false);
         })
-        .catch(() => {
+        .catch((cause: unknown) => {
           if (requestId.current !== id) return;
           setHits([]);
+          setError(readableError(cause, "Could not search this folder."));
           setIsSearching(false);
         });
     }, DEBOUNCE_MS);
@@ -76,6 +82,7 @@ export function useFileSearch(tree: TreeModel) {
     requestId.current += 1;
     setQuery("");
     setHits([]);
+    setError(null);
     setActiveIndex(0);
     setIsSearching(false);
   }, []);
@@ -159,6 +166,7 @@ export function useFileSearch(tree: TreeModel) {
     hits,
     isSearching,
     isActive,
+    error,
     activeIndex,
     setActiveIndex,
     inputRef,
@@ -166,10 +174,16 @@ export function useFileSearch(tree: TreeModel) {
     focus,
     select,
     onKeyDown,
+    /** No folder is pinned yet, so there is nothing to search. */
+    hasRoot: rootId !== null,
+    /** The list is full; more matches may exist. */
+    atLimit: hits.length >= FILE_SEARCH_LIMIT,
+    tooShort: trimmed.length > 0 && trimmed.length < MIN_QUERY_LENGTH,
     /** Nothing found, and nothing still in flight. */
     isEmpty:
       isActive &&
       !isSearching &&
+      error === null &&
       hits.length === 0 &&
       trimmed.length >= MIN_QUERY_LENGTH,
   };
