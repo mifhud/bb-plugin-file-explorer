@@ -8,6 +8,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
@@ -55,6 +56,7 @@ interface MenuAction {
   icon: IconName;
   priority: number;
   onSelect?: () => void;
+  /** Rendered below a separator, apart from the everyday actions. */
   destructive?: boolean;
   disabled?: boolean;
   title?: string;
@@ -63,6 +65,38 @@ interface MenuAction {
 /** Actions sorted by priority; ties keep the order they were declared in. */
 function byPriority(actions: MenuAction[]): MenuAction[] {
   return [...actions].sort((a, b) => a.priority - b.priority);
+}
+
+/**
+ * Menu rows in priority order. Destructive actions sit below a separator, so
+ * "Delete" reads as a different kind of action without shouting in red.
+ */
+function MenuItems({ actions }: { actions: MenuAction[] }) {
+  const ordered = byPriority(actions);
+  const everyday = ordered.filter((action) => !action.destructive);
+  const unwelcome = ordered.filter((action) => action.destructive);
+
+  const renderItem = (action: MenuAction) => (
+    <ContextMenuItem
+      key={action.key}
+      disabled={action.disabled}
+      title={action.title}
+      onSelect={action.onSelect}
+    >
+      <Icon name={action.icon} className="size-4" />
+      {action.label}
+    </ContextMenuItem>
+  );
+
+  return (
+    <>
+      {everyday.map(renderItem)}
+      {everyday.length > 0 && unwelcome.length > 0 ? (
+        <ContextMenuSeparator />
+      ) : null}
+      {unwelcome.map(renderItem)}
+    </>
+  );
 }
 
 function targetLabel(
@@ -443,22 +477,7 @@ function TreeRow({
           </button>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-56">
-          {byPriority(menuActions).map((action) => (
-            <ContextMenuItem
-              key={action.key}
-              disabled={action.disabled}
-              title={action.title}
-              onSelect={action.onSelect}
-              className={
-                action.destructive
-                  ? "text-destructive focus:text-destructive"
-                  : undefined
-              }
-            >
-              <Icon name={action.icon} className="size-4" />
-              {action.label}
-            </ContextMenuItem>
-          ))}
+          <MenuItems actions={menuActions} />
         </ContextMenuContent>
       </ContextMenu>
       <NameDialog
@@ -692,22 +711,7 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
             </button>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-56">
-            {byPriority(rootMenuActions).map((action) => (
-              <ContextMenuItem
-                key={action.key}
-                disabled={action.disabled}
-                title={action.title}
-                onSelect={action.onSelect}
-                className={
-                  action.destructive
-                    ? "text-destructive focus:text-destructive"
-                    : undefined
-                }
-              >
-                <Icon name={action.icon} className="size-4" />
-                {action.label}
-              </ContextMenuItem>
-            ))}
+            <MenuItems actions={rootMenuActions} />
           </ContextMenuContent>
         </ContextMenu>
         <button
