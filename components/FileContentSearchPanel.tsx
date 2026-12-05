@@ -231,6 +231,7 @@ export function FileContentSearchPanel({
               type="button"
               onClick={search.clear}
               aria-label="Clear search"
+              title="Clear search"
               className="flex size-4 shrink-0 items-center justify-center rounded-[3px] text-muted-foreground hover:bg-state-hover"
             >
               <Icon name="X" className="size-2.5" />
@@ -370,6 +371,7 @@ export function FileContentSearchPanel({
             <button
               type="button"
               aria-label="Clear filters"
+              title="Clear include and exclude filters"
               onClick={() => {
                 search.setInclude("");
                 search.setExclude("");

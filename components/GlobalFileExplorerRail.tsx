@@ -255,8 +255,8 @@ export function GlobalFileExplorerRail() {
       >
         {(
           [
-            { id: "files", icon: "FileText", label: "Files" },
-            { id: "search", icon: "Search", label: "Search text" },
+            { id: "files", icon: "FileText", label: "Files", hint: "Browse files by name" },
+            { id: "search", icon: "Search", label: "Search text", hint: "Search inside file contents" },
           ] as const
         ).map((item) => (
           <button
@@ -264,6 +264,7 @@ export function GlobalFileExplorerRail() {
             id={`file-explorer-tab-${item.id}`}
             type="button"
             role="tab"
+            title={item.hint}
             aria-selected={tab === item.id}
             aria-controls={`file-explorer-panel-${item.id}`}
             tabIndex={tab === item.id ? 0 : -1}
@@ -308,6 +309,7 @@ export function GlobalFileExplorerRail() {
           <button
             type="button"
             aria-label="Dismiss error"
+            title="Dismiss error"
             className="shrink-0 text-muted-foreground hover:text-foreground"
             onClick={dismissRootError}
           >

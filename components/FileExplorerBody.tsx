@@ -660,6 +660,11 @@ export function FileExplorerBody({ tree }: { tree: TreeModel }) {
           <button
             type="button"
             aria-label="Back to pinned folder"
+            title={
+              tree.pinned === null
+                ? "Back to the pinned folder"
+                : `Back to the pinned folder ${tree.pinned.rootName}`
+            }
             onClick={() => void tree.reload()}
             className="shrink-0 underline underline-offset-2 hover:text-foreground"
           >
