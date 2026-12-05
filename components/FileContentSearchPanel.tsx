@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { useBbContext } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/EntryDialog";
-import { FileTypeIcon } from "@/components/FileTypeIcon";
+import { SearchResultGroup, SearchResultTree } from "@/components/SearchResults";
 import { Icon, type IconName } from "@/components/ui/icon";
+import {
+  readStoredSearchView,
+  writeStoredSearchView,
+  type SearchViewMode,
+} from "@/lib/search-view";
 import { cn } from "@/lib/utils";
 import { openWorkspaceFile } from "@/lib/open-preview";
 import { surfaceNavigation } from "@/lib/surface-navigation";
 import { consumeFindInFolder } from "@/lib/find-in-folder";
-import {
-  useSearchInFiles,
-  type FileGroup,
-} from "@/hooks/useSearchInFiles";
+import { useSearchInFiles } from "@/hooks/useSearchInFiles";
 import type { FileSearchMatch, Workspace } from "../shared";
 
 function OptionToggle({
@@ -56,75 +58,6 @@ function OptionToggle({
   );
 }
 
-/** Draw the line with its first match picked out, without `dangerouslySetInnerHTML`. */
-function Highlighted({ match }: { match: FileSearchMatch }) {
-  const before = match.text.slice(0, match.column);
-  const hit = match.text.slice(match.column, match.column + match.length);
-  const after = match.text.slice(match.column + match.length);
-  return (
-    <span className="whitespace-pre">
-      {before}
-      <span className="rounded-[2px] bg-state-active text-foreground">{hit}</span>
-      {after}
-    </span>
-  );
-}
-
-function ResultGroup({
-  group,
-  disabled,
-  onOpen,
-  onReplaceFile,
-}: {
-  group: FileGroup;
-  disabled: boolean;
-  onOpen: (match: FileSearchMatch) => void;
-  onReplaceFile: (relativePath: string) => void;
-}) {
-  return (
-    <div className="mb-2">
-      <div className="group/header flex items-center gap-1 rounded-[3px] px-1.5 py-0.5">
-        <FileTypeIcon name={group.name} className="size-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium" title={group.relativePath}>
-          {group.name}
-        </span>
-        <span
-          title={`${group.matches.length} matching ${group.matches.length === 1 ? "line" : "lines"}`}
-          className="shrink-0 rounded-full bg-state-hover px-1.5 text-[9px] leading-4 text-muted-foreground"
-        >
-          {group.matches.length}
-        </span>
-        <button
-          type="button"
-          title={`Replace in ${group.name} (${group.matches.length} ${group.matches.length === 1 ? "line" : "lines"})`}
-          aria-label={`Replace in ${group.name}`}
-          disabled={disabled}
-          onClick={() => onReplaceFile(group.relativePath)}
-          className="flex size-4 shrink-0 items-center justify-center rounded-[3px] text-muted-foreground opacity-60 hover:bg-state-hover hover:opacity-100 focus-visible:opacity-100 group-hover/header:opacity-100 disabled:opacity-30"
-        >
-          <Icon name="Replace" className="size-3" />
-        </button>
-      </div>
-      {group.matches.map((match) => (
-        <button
-          key={`${match.relativePath}:${match.line}`}
-          type="button"
-          title={`${match.relativePath}:${match.line}`}
-          onClick={() => onOpen(match)}
-          className="flex w-full min-w-0 items-start gap-1 rounded-[3px] px-1.5 py-0.5 text-left hover:bg-state-hover"
-        >
-          <span className="w-7 shrink-0 pt-px text-right text-[10px] leading-4 text-muted-foreground">
-            {match.line}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[11px] leading-4">
-            <Highlighted match={match} />
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Search the text inside the pinned folder and replace it in place. The name
  * search in the Files tab answers "where is this file"; this answers "where is
@@ -143,6 +76,7 @@ export function FileContentSearchPanel({
   /** The folder a right-clicked "Search in this folder" scoped the query to. */
   const [folderScope, setFolderScope] = useState<string | null>(null);
   const [pendingReplace, setPendingReplace] = useState<readonly string[] | null>(null);
+  const [viewMode, setViewMode] = useState<SearchViewMode>(() => readStoredSearchView());
 
   // Consume the pending Find-in-Folder scope exactly once on mount. The store
   // is cleared so a tab-switch remount will not re-apply the same scope and
@@ -177,6 +111,14 @@ export function FileContentSearchPanel({
     if (!opened) toast.error(navigation === null
       ? "Open a thread or New Thread page to preview files."
       : "Could not open the file preview.");
+  };
+
+  // The button names the next layout, so a list switches to "View as tree".
+  const nextViewMode: SearchViewMode = viewMode === "list" ? "tree" : "list";
+  const nextViewLabel = nextViewMode === "tree" ? "View as tree" : "View as list";
+  const toggleViewMode = () => {
+    setViewMode(nextViewMode);
+    writeStoredSearchView(nextViewMode);
   };
 
   if (root === null) {
@@ -323,9 +265,6 @@ export function FileContentSearchPanel({
         {filtersOpen ? (
           <>
             <label className="flex items-center gap-1">
-              <span className="w-9 shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground">
-                Include
-              </span>
               <input
                 type="text"
                 value={search.include}
@@ -333,7 +272,7 @@ export function FileContentSearchPanel({
                   search.setInclude(event.target.value);
                   setFolderScope(null);
                 }}
-                placeholder="**/*.ts, **/*.tsx"
+                placeholder="Include: **/*.ts, **/*.tsx"
                 aria-label="Include patterns, comma-separated globs"
                 autoComplete="off"
                 spellCheck={false}
@@ -341,14 +280,11 @@ export function FileContentSearchPanel({
               />
             </label>
             <label className="flex items-center gap-1">
-              <span className="w-9 shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground">
-                Exclude
-              </span>
               <input
                 type="text"
                 value={search.exclude}
                 onChange={(event) => search.setExclude(event.target.value)}
-                placeholder="**/*.test.ts, **/node_modules/**"
+                placeholder="Exclude: **/*.test.ts, **/node_modules/**"
                 aria-label="Exclude patterns, comma-separated globs"
                 autoComplete="off"
                 spellCheck={false}
@@ -385,13 +321,22 @@ export function FileContentSearchPanel({
         ) : null}
       </div>
 
-      <p
+      <div
         className="flex shrink-0 items-center gap-1 border-b border-sidebar-border px-2 py-1 text-[10px] text-muted-foreground"
         title={root.rootPath}
       >
         <Icon name="FolderGit" className="size-3 shrink-0" />
-        <span className="min-w-0 truncate">Searching in {root.rootName}</span>
-      </p>
+        <span className="min-w-0 flex-1 truncate">Searching in {root.rootName}</span>
+        <button
+          type="button"
+          aria-label={nextViewLabel}
+          title={nextViewLabel}
+          onClick={toggleViewMode}
+          className="flex size-4 shrink-0 items-center justify-center rounded-[3px] text-muted-foreground hover:bg-state-hover"
+        >
+          <Icon name={nextViewMode === "tree" ? "FolderTree" : "ListView"} className="size-3" />
+        </button>
+      </div>
 
       {summary !== null ? (
         <p className="shrink-0 border-b border-sidebar-border px-2 py-1 text-[10px] text-muted-foreground">
@@ -419,15 +364,24 @@ export function FileContentSearchPanel({
             {search.isSearching ? (
               <p className="px-2 py-1 text-[10px] text-muted-foreground">Searching…</p>
             ) : null}
-            {search.groups.map((group) => (
-              <ResultGroup
-                key={group.relativePath}
-                group={group}
+            {viewMode === "tree" ? (
+              <SearchResultTree
+                groups={search.groups}
                 disabled={search.isReplacing}
                 onOpen={openMatch}
                 onReplaceFile={(relativePath) => setPendingReplace([relativePath])}
               />
-            ))}
+            ) : (
+              search.groups.map((group) => (
+                <SearchResultGroup
+                  key={group.relativePath}
+                  group={group}
+                  disabled={search.isReplacing}
+                  onOpen={openMatch}
+                  onReplaceFile={(relativePath) => setPendingReplace([relativePath])}
+                />
+              ))
+            )}
           </>
         )}
       </div>
