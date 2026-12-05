@@ -8,7 +8,6 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
@@ -56,8 +55,6 @@ interface MenuAction {
   icon: IconName;
   priority: number;
   onSelect?: () => void;
-  /** Rendered below a separator, apart from the everyday actions. */
-  destructive?: boolean;
   disabled?: boolean;
   title?: string;
 }
@@ -67,34 +64,21 @@ function byPriority(actions: MenuAction[]): MenuAction[] {
   return [...actions].sort((a, b) => a.priority - b.priority);
 }
 
-/**
- * Menu rows in priority order. Destructive actions sit below a separator, so
- * "Delete" reads as a different kind of action without shouting in red.
- */
+/** Menu rows in priority order. */
 function MenuItems({ actions }: { actions: MenuAction[] }) {
-  const ordered = byPriority(actions);
-  const everyday = ordered.filter((action) => !action.destructive);
-  const unwelcome = ordered.filter((action) => action.destructive);
-
-  const renderItem = (action: MenuAction) => (
-    <ContextMenuItem
-      key={action.key}
-      disabled={action.disabled}
-      title={action.title}
-      onSelect={action.onSelect}
-    >
-      <Icon name={action.icon} className="size-4" />
-      {action.label}
-    </ContextMenuItem>
-  );
-
   return (
     <>
-      {everyday.map(renderItem)}
-      {everyday.length > 0 && unwelcome.length > 0 ? (
-        <ContextMenuSeparator />
-      ) : null}
-      {unwelcome.map(renderItem)}
+      {byPriority(actions).map((action) => (
+        <ContextMenuItem
+          key={action.key}
+          disabled={action.disabled}
+          title={action.title}
+          onSelect={action.onSelect}
+        >
+          <Icon name={action.icon} className="size-4" />
+          {action.label}
+        </ContextMenuItem>
+      ))}
     </>
   );
 }
@@ -421,7 +405,6 @@ function TreeRow({
       label: isDir ? "Delete folder" : "Delete file",
       icon: "Trash2",
       priority: 90,
-      destructive: true,
       onSelect: deleteThisEntry,
     },
   ];
